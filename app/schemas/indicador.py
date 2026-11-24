@@ -30,6 +30,11 @@ class IndicadorActual(IndicadorOut):
     nombre_zona: str
 
 
+class PaginaIndicadoresTransmisiones(BaseModel):
+    datos: list[IndicadorPeriodo]
+    siguiente_desde: datetime | None
+
+
 class RecalcularRequest(BaseModel):
     id_zona: int
     desde: datetime

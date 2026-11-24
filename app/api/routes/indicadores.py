@@ -12,6 +12,7 @@ from app.schemas.indicador import (
     IndicadorActual,
     IndicadorOut,
     IndicadorPeriodo,
+    PaginaIndicadoresTransmisiones,
     RecalcularRequest,
     RecalcularResultado,
 )
@@ -53,25 +54,44 @@ def historico(
     return crud_indicador.listar(db, id_zona, periodo_tipo, desde, hasta, limite)
 
 
-@router.get("/transmisiones", response_model=list[IndicadorPeriodo])
-def historico_transmisiones(
+def _filtros_transmisiones(
     id_zona: int,
     desde: datetime,
     hasta: datetime,
     periodo_tipo: Literal["hora", "dia"] = "hora",
-    limite: int = Query(default=500, ge=1, le=2000),
     db: Session = Depends(get_db),
-):
+) -> FiltrosMetricas:
     if desde.tzinfo is not None or hasta.tzinfo is not None:
         raise HTTPException(status_code=422, detail="Envía las fechas en hora de Lima, sin zona horaria explícita")
     if desde.year < 1000 or hasta <= desde:
         raise HTTPException(status_code=422, detail="El rango de fechas no es válido")
     if db.get(Zona, id_zona) is None:
         raise HTTPException(status_code=404, detail="Zona no encontrada")
-    filtros = FiltrosMetricas(
+    return FiltrosMetricas(
         id_zona=id_zona, desde=desde, hasta=hasta, periodo=periodo_tipo, tipo_fuente="stream",
     )
+
+
+@router.get("/transmisiones", response_model=list[IndicadorPeriodo])
+def historico_transmisiones(
+    filtros: FiltrosMetricas = Depends(_filtros_transmisiones),
+    limite: int = Query(default=500, ge=1, le=2000),
+    db: Session = Depends(get_db),
+):
     return metricas.indicadores_transmisiones(db, filtros, limite)
+
+
+@router.get("/transmisiones/paginado", response_model=PaginaIndicadoresTransmisiones)
+def paginar_transmisiones(
+    filtros: FiltrosMetricas = Depends(_filtros_transmisiones),
+    limite: int = Query(default=500, ge=1, le=2000),
+    db: Session = Depends(get_db),
+):
+    filas = metricas.indicadores_transmisiones(db, filtros, limite + 1)
+    datos = filas[:limite]
+    # Retomar al fin del último periodo evita volver a consultar ventanas ya exportadas.
+    siguiente_desde = datos[-1]["periodo_fin"] if len(filas) > limite else None
+    return {"datos": datos, "siguiente_desde": siguiente_desde}
 
 
 @router.post(
