@@ -62,6 +62,7 @@ def cerrar(db: Session, proc: Procesamiento, datos: ProcesamientoCierre) -> Proc
     proc.estado = datos.estado
     proc.fecha_fin_proceso = fecha_fin
     proc.mensaje_error = datos.mensaje_error if datos.estado == "error" else None
+    proc.codigo_error = datos.codigo_error if datos.estado == "error" else None
     db.commit()
     db.refresh(proc)
     return proc

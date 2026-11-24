@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     # Seguridad
     MOTOR_API_KEY: str = ""
     MOTOR_INACTIVIDAD_SEG: int = Field(default=120, ge=30, le=3600)
+    MOTOR_MUESTRA_VIGENCIA_SEG: int = Field(default=30, gt=0)
     CORS_ORIGINS: str = "http://localhost:4200"
 
     # Aplicación

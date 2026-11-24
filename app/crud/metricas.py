@@ -5,6 +5,7 @@ from datetime import timedelta
 from sqlalchemy import case, func, literal, select, text
 from sqlalchemy.orm import aliased
 
+from app.core.config import settings
 from app.core.tiempo import ahora_lima
 from app.models.camara import Camara
 from app.models.procesamiento import Procesamiento
@@ -183,7 +184,12 @@ def paginar(db, consulta, orden, limite, desplazamiento):
                 tiene_mas=desplazamiento + len(filas) < total, datos=filas)
 
 
+def _muestra_reciente(ultima_muestra, ahora):
+    return ultima_muestra >= ahora - timedelta(seconds=settings.MOTOR_MUESTRA_VIGENCIA_SEG)
+
+
 def resumen(db, f):
+    ahora = ahora_lima()
     b = base_ventanas(f).c
     datos = dict(db.execute(select(
         func.count().label('cantidad_ventanas'),
@@ -197,8 +203,8 @@ def resumen(db, f):
     )).mappings().one())
     camaras = select(Camara.id_camara, Camara.estado)
     zonas = select(Zona.id_zona, Zona.estado)
-    procesos = select(Procesamiento.estado, Procesamiento.tipo_fuente,
-                       Procesamiento.ultima_actividad)
+    procesos = select(Procesamiento.estado, Procesamiento.tipo_fuente, Procesamiento.id_camara,
+                       Procesamiento.ultima_actividad, Procesamiento.ultima_muestra)
     if f.id_zona is not None:
         camaras = camaras.where(Camara.id_zona == f.id_zona)
         zonas = zonas.where(Zona.id_zona == f.id_zona)
@@ -217,10 +223,16 @@ def resumen(db, f):
         func.coalesce(func.sum(case((c.estado == 'activa', 1), else_=0)), 0).label('camaras_habilitadas'),
     )).mappings().one())
     datos['zonas_activas'] = db.scalar(select(func.count()).where(z.estado == 'activa'))
+    camaras_habilitadas = select(c.id_camara).where(c.estado == 'activa')
+    reportando = (
+        (p.estado == 'procesando') & (p.tipo_fuente == 'stream')
+        & p.id_camara.in_(camaras_habilitadas) & p.ultima_actividad.is_not(None)
+        & _muestra_reciente(p.ultima_muestra, ahora)
+    )
     datos.update(db.execute(select(
         func.coalesce(func.sum(case((p.estado == 'procesando', 1), else_=0)), 0).label('procesamientos_en_curso'),
         func.coalesce(func.sum(case(((p.estado == 'pendiente') & (p.tipo_fuente == 'video'), 1), else_=0)), 0).label('videos_pendientes'),
-        func.coalesce(func.sum(case(((p.estado == 'procesando') & (p.tipo_fuente == 'stream') & p.ultima_actividad.is_not(None), 1), else_=0)), 0).label('transmisiones_reportando'),
+        func.coalesce(func.sum(case((reportando, 1), else_=0)), 0).label('transmisiones_reportando'),
     )).mappings().one())
     return datos
 
@@ -228,7 +240,7 @@ def resumen(db, f):
 def estado_camaras(id_zona, id_camara, ahora):
     p = select(
         Procesamiento.id_camara, Procesamiento.id_procesamiento,
-        Procesamiento.estado, Procesamiento.ultima_actividad,
+        Procesamiento.estado, Procesamiento.codigo_error, Procesamiento.ultima_actividad,
         Procesamiento.ultima_muestra, Procesamiento.fps_procesamiento,
         Procesamiento.retraso_seg,
         func.row_number().over(partition_by=Procesamiento.id_camara,
@@ -254,8 +266,11 @@ def estado_camaras(id_zona, id_camara, ahora):
     estado = case(
         (Camara.estado != 'activa', 'deshabilitada'),
         (p.id_procesamiento.is_(None), 'sin_transmision'),
-        ((p.estado == 'procesando') & p.ultima_actividad.is_not(None), 'reportando'),
-        (p.estado == 'procesando', 'sin_actividad'),
+        ((p.estado == 'procesando') & p.ultima_actividad.is_(None), 'sin_actividad'),
+        ((p.estado == 'procesando') & p.ultima_muestra.is_(None), 'conectando'),
+        ((p.estado == 'procesando') & _muestra_reciente(p.ultima_muestra, ahora), 'reportando'),
+        (p.estado == 'procesando', 'sin_senal'),
+        ((p.estado == 'error') & (p.codigo_error == 'sin_senal'), 'sin_senal'),
         (p.estado == 'error', 'interrumpida'), else_='finalizada',
     )
     consulta = select(

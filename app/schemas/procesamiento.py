@@ -29,6 +29,7 @@ class ProcesamientoCierre(BaseModel):
     estado: Literal["completado", "error"]
     fecha_fin_proceso: datetime | None = None
     mensaje_error: str | None = None
+    codigo_error: Literal["sin_senal"] | None = None
 
     @field_validator("fecha_fin_proceso")
     @classmethod

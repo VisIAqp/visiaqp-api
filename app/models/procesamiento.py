@@ -49,6 +49,7 @@ class Procesamiento(Base):
         server_default="pendiente",
     )
     mensaje_error: Mapped[str | None] = mapped_column(Text)
+    codigo_error: Mapped[str | None] = mapped_column(String(32))
     ultima_actividad: Mapped[datetime | None] = mapped_column()
     ultima_muestra: Mapped[datetime | None] = mapped_column()
     fps_procesamiento: Mapped[float | None] = mapped_column(Numeric(10, 3))

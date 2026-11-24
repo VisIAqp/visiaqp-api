@@ -243,9 +243,21 @@ def test_estado_actual_no_confunde_video_reciente_con_transmision(client, usuari
     pagina = respuesta.json()
     assert pagina['total'] == 1
     assert pagina['datos'][0]['id_procesamiento'] == id_stream
+    assert pagina['datos'][0]['estado_operativo'] == 'conectando'
+    assert consultar(client, usuarios, 'resumen', id_camara=datos_base['id_camara']).json()['transmisiones_reportando'] == 0
+    with abrir_sesion() as db:
+        db.get(Procesamiento, id_stream).ultima_muestra = ahora_lima()
+        db.commit()
+    pagina = consultar(client, usuarios, 'estado-camaras', id_camara=datos_base['id_camara']).json()
     assert pagina['datos'][0]['estado_operativo'] == 'reportando'
     assert pagina['datos'][0]['edad_imagen_seg'] == 0
     assert consultar(client, usuarios, 'resumen', id_camara=datos_base['id_camara']).json()['transmisiones_reportando'] == 1
+    with abrir_sesion() as db:
+        db.get(Procesamiento, id_stream).ultima_muestra = ahora_lima() - timedelta(hours=1)
+        db.commit()
+    pagina = consultar(client, usuarios, 'estado-camaras', id_camara=datos_base['id_camara']).json()
+    assert pagina['datos'][0]['estado_operativo'] == 'sin_senal'
+    assert consultar(client, usuarios, 'resumen', id_camara=datos_base['id_camara']).json()['transmisiones_reportando'] == 0
 
 
 def test_fecha_fuera_de_rango_mysql_no_produce_error_interno(client, usuarios):
