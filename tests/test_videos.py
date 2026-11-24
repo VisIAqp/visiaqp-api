@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models import Camara, Procesamiento, VideoDisponible
+from tests.test_actividad_motor import en_paralelo
 
 
 def _video(nombre, tamano=1000, fecha="2026-09-20T15:02:11"):
@@ -182,6 +183,32 @@ def test_solicitud_duplicada_da_409(client, datos_base, usuarios, solicitud):
         client, usuarios["beto"]["headers"], solicitud["id_video"], datos_base["id_camara"]
     )
     assert r.status_code == 409
+
+
+def test_solicitudes_simultaneas_crean_un_solo_analisis(
+    client, motor_headers, datos_base, usuarios, abrir_sesion,
+):
+    _sync(client, motor_headers, _video("a.mp4"))
+    id_video = _id_video(abrir_sesion, "a.mp4")
+    id_camara = datos_base["id_camara"]
+    headers = usuarios["ana"]["headers"]
+
+    respuestas = en_paralelo(lambda: _solicitar(client, headers, id_video, id_camara))
+    assert sorted(r.status_code for r in respuestas) == [201, 409]
+    with abrir_sesion() as db:
+        activa = db.scalars(select(Procesamiento)).one()
+        assert activa.estado == "pendiente"
+        id_procesamiento = activa.id_procesamiento
+
+    assert _solicitar(client, headers, id_video, datos_base["id_camara_otra_zona"]).status_code == 201
+    assert client.patch(f"/api/procesamientos/{id_procesamiento}/iniciar", headers=motor_headers).status_code == 200
+    assert _solicitar(client, headers, id_video, id_camara).status_code == 409
+    cierre = client.patch(f"/api/procesamientos/{id_procesamiento}", headers=motor_headers,
+                         json={"estado": "completado"})
+    assert cierre.status_code == 200
+    nueva = _solicitar(client, headers, id_video, id_camara)
+    assert nueva.status_code == 201
+    assert nueva.json()["id_procesamiento"] != id_procesamiento
 
 
 # ---------- Cancelar ----------

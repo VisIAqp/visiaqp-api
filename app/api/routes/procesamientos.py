@@ -40,11 +40,17 @@ def solicitar_analisis(
     db: Session = Depends(get_db),
     usuario: Usuario = Depends(get_current_user),
 ):
+    # La autenticación pudo fijar el snapshot antes de que otra solicitud
+    # confirme. Empezar la transacción de escritura con el bloqueo de cámara
+    # hace que la primera lectura normal vea lo confirmado por la solicitud anterior.
+    id_usuario = usuario.id_usuario
+    db.rollback()
+    camara = crud_camara.bloquear(db, datos.id_camara)
+
     video = db.get(VideoDisponible, datos.id_video)
     if video is None or not video.disponible:
         raise HTTPException(status_code=422, detail="El video no existe o ya no está disponible")
 
-    camara = crud_camara.obtener(db, datos.id_camara)
     if camara is None or camara.estado != "activa":
         raise HTTPException(status_code=422, detail="La cámara no existe o no está activa")
 
@@ -58,7 +64,7 @@ def solicitar_analisis(
         )
 
     return crud_proc.crear_solicitud(
-        db, camara, video.nombre_archivo, usuario.id_usuario, datos.fecha_captura_inicio
+        db, camara, video.nombre_archivo, id_usuario, datos.fecha_captura_inicio
     )
 
 

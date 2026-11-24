@@ -6,6 +6,7 @@ from app.models.camara import Camara
 from app.core.config import settings
 from app.core.tiempo import ahora_lima
 from app.models.procesamiento import Procesamiento
+from app.crud.camara import bloquear as bloquear_camara
 from app.schemas.procesamiento import ProcesamientoCierre, ProcesamientoCreate
 from sqlalchemy import func, select, update
 
@@ -19,8 +20,7 @@ def crear(db: Session, datos: ProcesamientoCreate) -> Procesamiento:
     if datos.tipo_fuente == "stream":
         if datos.id_camara is None:
             raise ValueError("Una transmisión requiere cámara")
-        camara_reservada = db.scalar(select(Camara).where(Camara.id_camara == datos.id_camara)
-                                    .with_for_update().execution_options(populate_existing=True))
+        camara_reservada = bloquear_camara(db, datos.id_camara)
         if camara_reservada is None or camara_reservada.estado != "activa":
             raise ValueError("La cámara no está habilitada")
         if datos.firma_captura is not None:
@@ -119,7 +119,7 @@ def existe_activo(db: Session, id_camara: int, nombre_archivo: str) -> bool:
         Procesamiento.ruta_archivo == nombre_archivo,
         Procesamiento.estado.in_(["pendiente", "procesando"]),
     )
-    return db.scalars(stmt).first() is not None
+    return db.scalar(stmt.limit(1)) is not None
 
 
 def crear_solicitud(
