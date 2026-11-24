@@ -146,6 +146,7 @@ def ocupacion_zonas(f, agrupacion):
     camaras = select(
         b.id_zona, inicio.label('periodo_inicio'),
         (func.sum(b.promedio_presentes * b.segundos_observados) / func.sum(b.segundos_observados)).label('promedio'),
+        func.max(b.max_presentes).label('max_presentes'),
     )
     if agrupacion == 'minuto':
         camaras = camaras.where(b.periodo_fin <= _fin_minuto(inicio))
@@ -155,7 +156,40 @@ def ocupacion_zonas(f, agrupacion):
         c.id_zona, Zona.nombre.label('nombre_zona'), c.periodo_inicio,
         func.round(func.avg(c.promedio), 4).label('promedio_presentes'),
         func.count().label('camaras_con_medicion'),
+        func.max(c.max_presentes).label('max_presentes'),
     ).join(Zona, Zona.id_zona == c.id_zona).group_by(c.id_zona, Zona.nombre, c.periodo_inicio)
+
+
+def indicadores_transmisiones(db, f, limite):
+    b = base_ventanas(f).c
+    inicio = periodo(b.periodo_inicio, f.periodo)
+    conteos_por_periodo = select(
+        b.id_zona, inicio.label('periodo_inicio'),
+        func.sum(b.cantidad_peatones).label('total_peatones'),
+        func.round(func.avg(b.cantidad_peatones), 2).label('promedio_peatones'),
+        func.max(b.cantidad_peatones).label('max_peatones'),
+    ).group_by(b.id_zona, inicio).subquery()
+    ocupacion_por_periodo = ocupacion_zonas(f, f.periodo).subquery()
+    conteos = conteos_por_periodo.c
+    ocupacion = ocupacion_por_periodo.c
+    promedio = ocupacion.promedio_presentes
+    nivel = case(
+        (promedio.is_(None), None),
+        (promedio >= func.coalesce(UmbralConcentracion.umbral_alto, 30), 'alto'),
+        (promedio >= func.coalesce(UmbralConcentracion.umbral_medio, 10), 'medio'),
+        else_='bajo',
+    )
+    intervalo = text('INTERVAL 1 HOUR' if f.periodo == 'hora' else 'INTERVAL 1 DAY')
+    consulta = select(
+        *conteos, literal(f.periodo).label('periodo_tipo'),
+        func.date_add(conteos.periodo_inicio, intervalo).label('periodo_fin'),
+        promedio, ocupacion.max_presentes, nivel.label('nivel_ocupacion'),
+        case((promedio.is_not(None), 'disponible'), else_='sin_datos').label('estado_ocupacion'),
+    ).select_from(conteos_por_periodo).outerjoin(
+        ocupacion_por_periodo,
+        (ocupacion.id_zona == conteos.id_zona) & (ocupacion.periodo_inicio == conteos.periodo_inicio),
+    ).outerjoin(UmbralConcentracion, UmbralConcentracion.id_zona == conteos.id_zona)
+    return db.execute(consulta.order_by(conteos.periodo_inicio).limit(limite)).mappings().all()
 
 
 def patrones_zona(db, f):
