@@ -110,6 +110,10 @@ class PaginaMetricas(ContextoMetricas, Generic[T]):
     datos: list[T]
 
 
+class PaginaOcupacionZonas(PaginaMetricas[PuntoZona]):
+    ventanas_que_cruzan_minuto: int = 0
+
+
 class ResumenMetricas(ContextoMetricas):
     cantidad_ventanas: int
     suma_identificadores: int

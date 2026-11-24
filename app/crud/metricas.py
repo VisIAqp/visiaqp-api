@@ -120,16 +120,36 @@ def ventanas_recientes(db, f, limite):
     return dict(datos=list(reversed(filas[:limite])), limite=limite, tiene_mas=len(filas) > limite)
 
 
-def ocupacion_zonas(f, agrupacion):
+def _ventanas_con_ocupacion_por_zona(f):
     b = base_ventanas(f).c
+    return select(b).where(
+        b.id_camara.is_not(None), b.promedio_presentes.is_not(None), b.segundos_observados > 0,
+    )
+
+
+def _fin_minuto(inicio):
+    return func.date_add(inicio, text('INTERVAL 1 MINUTE'))
+
+
+def ventanas_que_cruzan_minuto(db, f):
+    ventanas = _ventanas_con_ocupacion_por_zona(f).subquery()
+    b = ventanas.c
+    return db.scalar(select(func.count()).select_from(ventanas).where(
+        b.periodo_fin > _fin_minuto(periodo(b.periodo_inicio, 'minuto')),
+    ))
+
+
+def ocupacion_zonas(f, agrupacion):
+    b = _ventanas_con_ocupacion_por_zona(f).subquery().c
     inicio = literal(f.desde) if agrupacion is None else periodo(b.periodo_inicio, agrupacion)
     claves = (b.id_zona, b.id_camara) if agrupacion is None else (b.id_zona, b.id_camara, inicio)
     camaras = select(
         b.id_zona, inicio.label('periodo_inicio'),
         (func.sum(b.promedio_presentes * b.segundos_observados) / func.sum(b.segundos_observados)).label('promedio'),
-    ).where(
-        b.id_camara.is_not(None), b.promedio_presentes.is_not(None), b.segundos_observados > 0,
-    ).group_by(*claves).subquery()
+    )
+    if agrupacion == 'minuto':
+        camaras = camaras.where(b.periodo_fin <= _fin_minuto(inicio))
+    camaras = camaras.group_by(*claves).subquery()
     c = camaras.c
     return select(
         c.id_zona, Zona.nombre.label('nombre_zona'), c.periodo_inicio,

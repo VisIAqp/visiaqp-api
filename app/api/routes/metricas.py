@@ -15,7 +15,7 @@ from app.models.procesamiento import Procesamiento
 from app.models.zona import Zona
 from app.schemas.metricas import (
     DistribucionNivel, FiltrosMetricas, MedicionAgregada, OcupacionReciente, PaginaCamaras,
-    PaginaMetricas, PatronHorario, PatronZona, PuntoSerie, PuntoZona, ResumenMetricas,
+    PaginaMetricas, PaginaOcupacionZonas, PatronHorario, PatronZona, PuntoSerie, ResumenMetricas,
 )
 
 router = APIRouter(prefix='/metricas', tags=['metricas'], dependencies=[Depends(get_current_user)])
@@ -97,7 +97,7 @@ def ocupacion_reciente(filtros_origen: dict = Depends(seleccion), db: Session = 
     return {**contexto(f), **metricas.ventanas_recientes(db, f, limite=500)}
 
 
-@router.get('/ocupacion-zonas', response_model=PaginaMetricas[PuntoZona])
+@router.get('/ocupacion-zonas', response_model=PaginaOcupacionZonas)
 def ocupacion_zonas(
     vista: Literal['historico', 'reciente', 'comparacion'] = 'historico',
     f: FiltrosMetricas = Depends(filtros), limite: int = Query(default=200, ge=1, le=1000),
@@ -117,8 +117,10 @@ def ocupacion_zonas(
         agrupacion = None
         orden = ['-promedio_presentes', 'id_zona']
     f = f.model_copy(update=cambios)
-    return {**contexto(f), **metricas.paginar(db, metricas.ocupacion_zonas(f, agrupacion),
-        orden, limite, desplazamiento)}
+    pagina = metricas.paginar(db, metricas.ocupacion_zonas(f, agrupacion), orden, limite, desplazamiento)
+    if vista == 'reciente':
+        pagina['ventanas_que_cruzan_minuto'] = metricas.ventanas_que_cruzan_minuto(db, f)
+    return {**contexto(f), **pagina}
 
 
 @router.get('/patrones-zona', response_model=list[PatronZona])
