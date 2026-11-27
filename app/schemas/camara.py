@@ -1,9 +1,11 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.config import RutaVideoEnVivo
+
+UmbralConfianza = Annotated[float, Field(gt=0, le=1, strict=True)]
 
 
 class CamaraMotor(BaseModel):
@@ -15,6 +17,7 @@ class CamaraMotor(BaseModel):
     id_zona: int
     nombre: str
     intervalo_muestreo_seg: int = 60
+    umbral_confianza: UmbralConfianza | None = None
     url_stream: str
     zone_polygon: list[list[float]] | None = None
     estado: Literal["activa", "inactiva", "mantenimiento"]
@@ -40,6 +43,7 @@ class CamaraCreate(BaseModel):
     tipo: Literal["fija", "movil"] = "fija"
     estado: Literal["activa", "inactiva", "mantenimiento"] = "activa"
     intervalo_muestreo_seg: int = Field(default=60, gt=0)
+    umbral_confianza: UmbralConfianza | None = None
     zone_polygon: list[list[float]] | None = None
 
     _poligono = field_validator("zone_polygon")(_validar_poligono)
@@ -53,6 +57,7 @@ class CamaraUpdate(BaseModel):
     tipo: Literal["fija", "movil"] | None = None
     estado: Literal["activa", "inactiva", "mantenimiento"] | None = None
     intervalo_muestreo_seg: int | None = Field(default=None, gt=0)
+    umbral_confianza: UmbralConfianza | None = None
     zone_polygon: list[list[float]] | None = None
 
     _poligono = field_validator("zone_polygon")(_validar_poligono)
@@ -69,6 +74,7 @@ class CamaraPublica(BaseModel):
     tipo: Literal["fija", "movil"]
     estado: Literal["activa", "inactiva", "mantenimiento"]
     intervalo_muestreo_seg: int
+    umbral_confianza: UmbralConfianza | None = None
     zone_polygon: list[list[float]] | None = None
     ultima_conexion: datetime | None = None
     fecha_registro: datetime
