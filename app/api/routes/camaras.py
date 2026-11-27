@@ -2,11 +2,12 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_admin
+from app.core.config import settings
 from app.core.database import get_db
 from app.crud import camara as crud_camara
 from app.crud import zona as crud_zona
 from app.models.camara import Camara
-from app.schemas.camara import CamaraCreate, CamaraPublica, CamaraUpdate
+from app.schemas.camara import CamaraCreate, CamaraDetalle, CamaraPublica, CamaraUpdate
 
 # Prefijo distinto a /api/camaras, que está reservado al motor
 router = APIRouter(
@@ -40,9 +41,16 @@ def listar_camaras(id_zona: int | None = None, db: Session = Depends(get_db)):
     return [_a_publica(c) for c in crud_camara.listar(db, id_zona)]
 
 
-@router.get("/{id_camara}", response_model=CamaraPublica)
+@router.get("/{id_camara}", response_model=CamaraDetalle)
 def obtener_camara(id_camara: int, db: Session = Depends(get_db)):
-    return _a_publica(_camara_o_404(db, id_camara))
+    camara = _camara_o_404(db, id_camara)
+    detalle = CamaraDetalle.model_validate(camara)
+    detalle.tiene_url_stream = bool(camara.url_stream)
+    base = settings.VIDEO_EN_VIVO_BASE_URL
+    ruta = detalle.ruta_video_en_vivo
+    if base and ruta and camara.estado == "activa":
+        detalle.url_video_en_vivo = f"{str(base).rstrip('/')}/{ruta}/"
+    return detalle
 
 
 @router.post(

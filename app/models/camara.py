@@ -20,6 +20,7 @@ class Camara(Base):
     nombre: Mapped[str] = mapped_column(String(100), nullable=False)
     # OJO: puede contener credenciales. Nunca exponerlo al frontend.
     url_stream: Mapped[str] = mapped_column(String(255), nullable=False)
+    ruta_video_en_vivo: Mapped[str | None] = mapped_column(String(255))
     tipo: Mapped[str] = mapped_column(
         Enum("fija", "movil", name="camara_tipo"),
         nullable=False,
