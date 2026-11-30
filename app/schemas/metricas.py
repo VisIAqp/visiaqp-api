@@ -51,6 +51,26 @@ class PuntoSerie(MedicionAgregada):
     periodo_cerrado: bool
 
 
+class VentanaOcupacion(BaseModel):
+    id_resultado: int
+    id_zona: int
+    nombre_zona: str
+    id_camara: int | None
+    id_procesamiento: int
+    tipo_fuente: str
+    periodo_inicio: datetime
+    periodo_fin: datetime
+    promedio_presentes: float | None
+    max_presentes: int | None
+    segundos_observados: float | None
+
+
+class OcupacionReciente(ContextoMetricas):
+    datos: list[VentanaOcupacion]
+    limite: int
+    tiene_mas: bool
+
+
 class PatronHorario(MedicionAgregada):
     dia_semana: int  # Lunes=0, domingo=6.
     hora: int
@@ -67,12 +87,32 @@ class DistribucionNivel(BaseModel):
 T = TypeVar('T')
 
 
+class PuntoZona(BaseModel):
+    id_zona: int
+    nombre_zona: str
+    periodo_inicio: datetime
+    promedio_presentes: float
+    camaras_con_medicion: int
+    ultima_medicion: datetime | None = None
+
+
+class PatronZona(BaseModel):
+    dia_semana: int
+    hora: int
+    promedio_presentes: float
+    nivel_ocupacion: Literal['bajo', 'medio', 'alto']
+
+
 class PaginaMetricas(ContextoMetricas, Generic[T]):
     total: int
     limite: int
     desplazamiento: int
     tiene_mas: bool
     datos: list[T]
+
+
+class PaginaOcupacionZonas(PaginaMetricas[PuntoZona]):
+    ventanas_que_cruzan_minuto: int = 0
 
 
 class ResumenMetricas(ContextoMetricas):
@@ -102,6 +142,9 @@ class EstadoCamara(BaseModel):
     id_procesamiento: int | None
     ultima_actividad: datetime | None
     ultima_muestra: datetime | None
+    ultima_medicion: datetime | None = None
+    inicio_ultima_medicion: datetime | None = None
+    promedio_ultima_medicion: float | None = None
     segundos_sin_actividad: int | None
     fps_procesamiento: float | None
     edad_imagen_seg: float | None

@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 import pytest
 from sqlalchemy import select
 
+from app.core.tiempo import ahora_lima
 from app.models import Procesamiento, ResultadoDeteccion
 
 
@@ -89,6 +90,43 @@ def test_rango_hasta_exclusivo_y_sin_rellenar_huecos(client, usuarios, medicione
     assert vacia['datos'] == []
 
 
+def test_reporte_transmisiones_pagina_por_periodo_sin_duplicar_ni_rellenar_huecos(
+    client, usuarios, mediciones, datos_base, abrir_sesion,
+):
+    with abrir_sesion() as db:
+        proc = Procesamiento(
+            id_zona=datos_base['id_zona'], id_camara=datos_base['id_camara'],
+            tipo_fuente='stream', estado='completado', fecha_captura_inicio=datetime(2026, 10, 31, 10),
+        )
+        db.add(proc)
+        db.flush()
+        for hora, minuto, cantidad in [(10, 0, 2), (10, 15, 3), (12, 0, 7), (13, 0, 9)]:
+            inicio = datetime(2026, 10, 31, hora, minuto)
+            db.add(ResultadoDeteccion(
+                id_procesamiento=proc.id_procesamiento, periodo_inicio=inicio,
+                periodo_fin=inicio + timedelta(minutes=1), cantidad_peatones=cantidad,
+            ))
+        db.commit()
+
+    ruta = '/api/indicadores/transmisiones'
+    headers = usuarios['ana']['headers']
+    filtros = {**RANGO, 'hasta': '2026-10-31T13:00:00', 'id_zona': datos_base['id_zona']}
+    primera = client.get(ruta + '/paginado', headers=headers, params={**filtros, 'limite': 1})
+    assert primera.status_code == 200, primera.text
+    pagina = primera.json()
+    assert pagina['siguiente_desde'] == '2026-10-31T11:00:00'
+    segunda = client.get(ruta + '/paginado', headers=headers, params={
+        **filtros, 'limite': 1, 'desde': pagina['siguiente_desde'],
+    })
+    assert segunda.status_code == 200, segunda.text
+    assert segunda.json()['siguiente_desde'] is None
+    filas = pagina['datos'] + segunda.json()['datos']
+    assert [(f['periodo_inicio'], f['total_peatones']) for f in filas] == [
+        ('2026-10-31T10:00:00', 5), ('2026-10-31T12:00:00', 7),
+    ]
+    assert client.get(ruta, headers=headers, params=filtros).json() == filas
+
+
 def test_periodo_diario_filtros_y_patrones(client, usuarios, mediciones, datos_base):
     serie = consultar(client, usuarios, 'series', periodo='dia',
                       id_procesamiento=mediciones['id_procesamiento']).json()
@@ -148,8 +186,8 @@ def test_resumen_completo_no_limitado_a_500_ejecuciones(client, usuarios, medici
 def test_estado_camaras_expira_ejecucion_y_no_expone_url(client, usuarios, datos_base, abrir_sesion):
     with abrir_sesion() as db:
         p = Procesamiento(id_zona=datos_base['id_zona'], id_camara=datos_base['id_camara'],
-            tipo_fuente='stream', estado='procesando', fecha_captura_inicio=datetime.now(),
-            ultima_actividad=datetime.now() - timedelta(minutes=3), fps_procesamiento=2)
+            tipo_fuente='stream', estado='procesando', fecha_captura_inicio=ahora_lima(),
+            ultima_actividad=ahora_lima() - timedelta(minutes=3), fps_procesamiento=2)
         db.add(p)
         db.commit()
     respuesta = client.get('/api/metricas/estado-camaras', headers=usuarios['ana']['headers'])
@@ -228,13 +266,13 @@ def test_varias_camaras_no_generan_total_de_ocupacion(client, usuarios, medicion
 def test_estado_actual_no_confunde_video_reciente_con_transmision(client, usuarios, mediciones, datos_base, abrir_sesion):
     with abrir_sesion() as db:
         p = Procesamiento(id_zona=datos_base['id_zona'], id_camara=datos_base['id_camara'],
-            tipo_fuente='stream', estado='procesando', fecha_captura_inicio=datetime.now(),
-            ultima_actividad=datetime.now(), fps_procesamiento=2, retraso_seg=0)
+            tipo_fuente='stream', estado='procesando', fecha_captura_inicio=ahora_lima(),
+            ultima_actividad=ahora_lima(), fps_procesamiento=2, retraso_seg=0)
         db.add(p)
         db.commit()
         id_stream = p.id_procesamiento
         db.add(Procesamiento(id_zona=datos_base['id_zona'], id_camara=datos_base['id_camara'],
-            tipo_fuente='video', estado='completado', fecha_captura_inicio=datetime.now()))
+            tipo_fuente='video', estado='completado', fecha_captura_inicio=ahora_lima()))
         db.commit()
     respuesta = client.get('/api/metricas/estado-camaras', params={'id_camara': datos_base['id_camara'], 'limite': 1},
                            headers=usuarios['ana']['headers'])
@@ -242,9 +280,21 @@ def test_estado_actual_no_confunde_video_reciente_con_transmision(client, usuari
     pagina = respuesta.json()
     assert pagina['total'] == 1
     assert pagina['datos'][0]['id_procesamiento'] == id_stream
+    assert pagina['datos'][0]['estado_operativo'] == 'conectando'
+    assert consultar(client, usuarios, 'resumen', id_camara=datos_base['id_camara']).json()['transmisiones_reportando'] == 0
+    with abrir_sesion() as db:
+        db.get(Procesamiento, id_stream).ultima_muestra = ahora_lima()
+        db.commit()
+    pagina = consultar(client, usuarios, 'estado-camaras', id_camara=datos_base['id_camara']).json()
     assert pagina['datos'][0]['estado_operativo'] == 'reportando'
     assert pagina['datos'][0]['edad_imagen_seg'] == 0
     assert consultar(client, usuarios, 'resumen', id_camara=datos_base['id_camara']).json()['transmisiones_reportando'] == 1
+    with abrir_sesion() as db:
+        db.get(Procesamiento, id_stream).ultima_muestra = ahora_lima() - timedelta(hours=1)
+        db.commit()
+    pagina = consultar(client, usuarios, 'estado-camaras', id_camara=datos_base['id_camara']).json()
+    assert pagina['datos'][0]['estado_operativo'] == 'sin_senal'
+    assert consultar(client, usuarios, 'resumen', id_camara=datos_base['id_camara']).json()['transmisiones_reportando'] == 0
 
 
 def test_fecha_fuera_de_rango_mysql_no_produce_error_interno(client, usuarios):

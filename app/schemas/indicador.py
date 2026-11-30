@@ -4,10 +4,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, model_validator
 
 
-class IndicadorOut(BaseModel):
+class IndicadorPeriodo(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id_indicador: int
     id_zona: int
     periodo_tipo: Literal["hora", "dia"]
     periodo_inicio: datetime
@@ -15,7 +14,6 @@ class IndicadorOut(BaseModel):
     total_peatones: int
     promedio_peatones: float
     max_peatones: int
-    nivel_concentracion: Literal["bajo", "medio", "alto"]
     promedio_presentes: float | None = None
     max_presentes: int | None = None
     segundos_observados: float | None = None
@@ -23,8 +21,18 @@ class IndicadorOut(BaseModel):
     estado_ocupacion: str = "sin_datos"
 
 
+class IndicadorOut(IndicadorPeriodo):
+    id_indicador: int
+    nivel_concentracion: Literal["bajo", "medio", "alto"]
+
+
 class IndicadorActual(IndicadorOut):
     nombre_zona: str
+
+
+class PaginaIndicadoresTransmisiones(BaseModel):
+    datos: list[IndicadorPeriodo]
+    siguiente_desde: datetime | None
 
 
 class RecalcularRequest(BaseModel):
