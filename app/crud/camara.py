@@ -28,6 +28,10 @@ def obtener(db: Session, id_camara: int) -> Camara | None:
     return db.get(Camara, id_camara)
 
 
+def bloquear(db: Session, id_camara: int) -> Camara | None:
+    return db.get(Camara, id_camara, with_for_update=True, populate_existing=True)
+
+
 def crear(db: Session, datos: CamaraCreate) -> Camara:
     camara = Camara(**datos.model_dump())
     db.add(camara)
