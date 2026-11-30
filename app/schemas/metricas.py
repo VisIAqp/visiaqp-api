@@ -93,6 +93,7 @@ class PuntoZona(BaseModel):
     periodo_inicio: datetime
     promedio_presentes: float
     camaras_con_medicion: int
+    ultima_medicion: datetime | None = None
 
 
 class PatronZona(BaseModel):

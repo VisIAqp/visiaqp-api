@@ -139,7 +139,7 @@ def ventanas_que_cruzan_minuto(db, f):
     ))
 
 
-def ocupacion_zonas(f, agrupacion):
+def ocupacion_zonas(f, agrupacion, *, solo_cerradas=False):
     b = _ventanas_con_ocupacion_por_zona(f).subquery().c
     inicio = literal(f.desde) if agrupacion is None else periodo(b.periodo_inicio, agrupacion)
     claves = (b.id_zona, b.id_camara) if agrupacion is None else (b.id_zona, b.id_camara, inicio)
@@ -147,7 +147,10 @@ def ocupacion_zonas(f, agrupacion):
         b.id_zona, inicio.label('periodo_inicio'),
         (func.sum(b.promedio_presentes * b.segundos_observados) / func.sum(b.segundos_observados)).label('promedio'),
         func.max(b.max_presentes).label('max_presentes'),
+        func.max(b.periodo_fin).label('ultima_medicion'),
     )
+    if solo_cerradas:
+        camaras = camaras.where(b.periodo_fin <= f.hasta)
     if agrupacion == 'minuto':
         camaras = camaras.where(b.periodo_fin <= _fin_minuto(inicio))
     camaras = camaras.group_by(*claves).subquery()
@@ -157,6 +160,7 @@ def ocupacion_zonas(f, agrupacion):
         func.round(func.avg(c.promedio), 4).label('promedio_presentes'),
         func.count().label('camaras_con_medicion'),
         func.max(c.max_presentes).label('max_presentes'),
+        func.max(c.ultima_medicion).label('ultima_medicion'),
     ).join(Zona, Zona.id_zona == c.id_zona).group_by(c.id_zona, Zona.nombre, c.periodo_inicio)
 
 

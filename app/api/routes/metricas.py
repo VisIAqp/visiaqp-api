@@ -99,7 +99,7 @@ def ocupacion_reciente(filtros_origen: dict = Depends(seleccion), db: Session = 
 
 @router.get('/ocupacion-zonas', response_model=PaginaOcupacionZonas)
 def ocupacion_zonas(
-    vista: Literal['historico', 'reciente', 'comparacion'] = 'historico',
+    vista: Literal['historico', 'reciente', 'comparacion', 'comparacion_reciente'] = 'historico',
     f: FiltrosMetricas = Depends(filtros), limite: int = Query(default=200, ge=1, le=1000),
     desplazamiento: int = Query(default=0, ge=0), db: Session = Depends(get_db),
 ):
@@ -108,16 +108,18 @@ def ocupacion_zonas(
     cambios = {'tipo_fuente': fuente}
     agrupacion = f.periodo
     orden = ['periodo_inicio', 'id_zona']
-    if vista == 'reciente':
+    if vista in ('reciente', 'comparacion_reciente'):
         ahora = ahora_lima()
         cambios.update(desde=ahora - timedelta(minutes=60), hasta=ahora)
+    if vista == 'reciente':
         agrupacion = 'minuto'
         orden = ['-periodo_inicio', 'id_zona']
-    elif vista == 'comparacion':
+    elif vista in ('comparacion', 'comparacion_reciente'):
         agrupacion = None
         orden = ['-promedio_presentes', 'id_zona']
     f = f.model_copy(update=cambios)
-    pagina = metricas.paginar(db, metricas.ocupacion_zonas(f, agrupacion), orden, limite, desplazamiento)
+    consulta = metricas.ocupacion_zonas(f, agrupacion, solo_cerradas=vista == 'comparacion_reciente')
+    pagina = metricas.paginar(db, consulta, orden, limite, desplazamiento)
     if vista == 'reciente':
         pagina['ventanas_que_cruzan_minuto'] = metricas.ventanas_que_cruzan_minuto(db, f)
     return {**contexto(f), **pagina}
