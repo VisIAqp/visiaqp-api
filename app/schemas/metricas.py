@@ -142,6 +142,8 @@ class EstadoCamara(BaseModel):
     ultima_actividad: datetime | None
     ultima_muestra: datetime | None
     ultima_medicion: datetime | None = None
+    inicio_ultima_medicion: datetime | None = None
+    promedio_ultima_medicion: float | None = None
     segundos_sin_actividad: int | None
     fps_procesamiento: float | None
     edad_imagen_seg: float | None

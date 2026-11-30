@@ -304,8 +304,8 @@ def estado_camaras(id_zona, id_camara, ahora):
     p = transmisiones.c
     desde = (ahora - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     ejecucion_medida = aliased(Procesamiento)
-    ultima_medicion = (
-        select(func.max(ResultadoDeteccion.periodo_fin))
+    ultima_medicion_id = (
+        select(ResultadoDeteccion.id_resultado)
         .join(ejecucion_medida, ejecucion_medida.id_procesamiento == ResultadoDeteccion.id_procesamiento)
         .where(
             ejecucion_medida.id_camara == Camara.id_camara,
@@ -314,9 +314,12 @@ def estado_camaras(id_zona, id_camara, ahora):
             ResultadoDeteccion.periodo_inicio <= ahora,
             ResultadoDeteccion.promedio_presentes.is_not(None),
         )
+        .order_by(ResultadoDeteccion.periodo_fin.desc(), ResultadoDeteccion.id_resultado.desc())
+        .limit(1)
         .correlate(Camara)
         .scalar_subquery()
     )
+    medicion = aliased(ResultadoDeteccion)
     estado = case(
         (Camara.estado != 'activa', 'deshabilitada'),
         (p.id_procesamiento.is_(None), 'sin_transmision'),
@@ -331,11 +334,14 @@ def estado_camaras(id_zona, id_camara, ahora):
         Camara.id_camara, Camara.id_zona, Camara.nombre.label('nombre_camara'),
         Zona.nombre.label('nombre_zona'), Camara.estado.label('estado_configuracion'),
         estado.label('estado_operativo'), p.id_procesamiento, p.ultima_actividad,
-        p.ultima_muestra, ultima_medicion.label('ultima_medicion'),
+        p.ultima_muestra, medicion.periodo_fin.label('ultima_medicion'),
+        medicion.periodo_inicio.label('inicio_ultima_medicion'),
+        medicion.promedio_presentes.label('promedio_ultima_medicion'),
         p.fps_procesamiento, p.retraso_seg.label('edad_imagen_seg'),
         func.greatest(0, func.timestampdiff(text('SECOND'), p.ultima_actividad, ahora)).label('segundos_sin_actividad'),
     ).join(Zona, Zona.id_zona == Camara.id_zona).outerjoin(
-        transmisiones, (p.id_camara == Camara.id_camara) & (p.posicion == 1))
+        transmisiones, (p.id_camara == Camara.id_camara) & (p.posicion == 1)
+    ).outerjoin(medicion, medicion.id_resultado == ultima_medicion_id)
     if id_zona is not None:
         consulta = consulta.where(Camara.id_zona == id_zona)
     if id_camara is not None:
